@@ -13,6 +13,12 @@ import {
 import httpError from '../utils/httpError.js';
 
 const router = Router();
+
+// SSLCommerz sends the player back here with a POST request.
+router.post('/:id/payment-return', (req, res) => {
+  res.redirect(303, `${process.env.CLIENT_URL}/payment/result?bookingId=${req.params.id}`);
+});
+
 router.use(verifyToken);
 
 // Slots are always in Bangladesh time.
@@ -66,7 +72,7 @@ router.post('/', verifyPlayer, validate(bookingSchema), async (req, res) => {
   });
 
   try {
-    await startCheckout(booking);
+    await startCheckout(booking, req.user);
   } catch (err) {
     await booking.deleteOne();
     throw err;
@@ -76,6 +82,9 @@ router.post('/', verifyPlayer, validate(bookingSchema), async (req, res) => {
 
 router.patch('/:id/verify-payment', verifyPlayer, async (req, res) => {
   const booking = await syncPayment(await findOwnBooking(req));
+  if (booking.paymentStatus === 'refunded') {
+    throw httpError(409, 'The slot was released before you paid. Your money is refunded.');
+  }
   if (booking.paymentStatus !== 'paid') throw httpError(402, 'Payment is not complete');
   res.json(booking);
 });

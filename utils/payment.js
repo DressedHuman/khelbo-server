@@ -1,51 +1,93 @@
-import Stripe from 'stripe';
 import Booking from '../models/Booking.js';
+import httpError from './httpError.js';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-const minutesFromNow = (minutes) => Date.now() + minutes * 60 * 1000;
+const gateway = process.env.SSLC_URL;
+const store = {
+  store_id: process.env.SSLC_STORE_ID,
+  store_passwd: process.env.SSLC_STORE_PASSWORD,
+};
+const HOLD_TIME = 30 * 60 * 1000;
 
-export async function startCheckout(booking) {
-  const clientUrl = process.env.CLIENT_URL;
-  const session = await stripe.checkout.sessions.create({
-    mode: 'payment',
-    line_items: [
-      {
-        quantity: 1,
-        price_data: {
-          currency: 'bdt',
-          unit_amount: Math.round(booking.price * 100),
-          product_data: { name: `${booking.turfName} - ${booking.date}, ${booking.hour}:00` },
-        },
-      },
-    ],
-    success_url: `${clientUrl}/payment/success?bookingId=${booking._id}`,
-    cancel_url: `${clientUrl}/dashboard/bookings`,
-    expires_at: Math.floor(minutesFromNow(31) / 1000), // Stripe needs at least 30 minutes
+export async function startCheckout(booking, player) {
+  const returnUrl = `${process.env.CLIENT_URL}/api/bookings/${booking._id}/payment-return`;
+
+  const res = await fetch(`${gateway}/gwprocess/v4/api.php`, {
+    method: 'POST',
+    body: new URLSearchParams({
+      ...store,
+      tran_id: booking._id,
+      total_amount: booking.price,
+      currency: 'BDT',
+      success_url: returnUrl,
+      fail_url: returnUrl,
+      cancel_url: returnUrl,
+      product_name: `${booking.turfName} - ${booking.date}, ${booking.hour}:00`,
+      product_category: 'Booking',
+      product_profile: 'non-physical-goods',
+      shipping_method: 'NO',
+      cus_name: player.name,
+      cus_email: player.email,
+      // SSLCommerz needs these, but we do not collect them
+      cus_phone: '01700000000',
+      cus_add1: 'Dhaka',
+      cus_city: 'Dhaka',
+      cus_country: 'Bangladesh',
+    }),
   });
+  const session = await res.json();
+  if (session.status !== 'SUCCESS') throw new Error(session.failedreason);
 
-  booking.checkoutId = session.id;
-  booking.checkoutUrl = session.url;
-  booking.expiresAt = minutesFromNow(32); // a little after the Stripe page closes
+  booking.checkoutUrl = session.GatewayPageURL;
+  booking.expiresAt = Date.now() + HOLD_TIME;
   await booking.save();
 }
 
-// Ask Stripe if the booking is paid. Never trust the browser for this.
+async function callPaymentApi(params) {
+  const query = new URLSearchParams({ ...store, ...params, format: 'json' });
+  const res = await fetch(`${gateway}/validator/api/merchantTransIDvalidationAPI.php?${query}`);
+  return res.json();
+}
+
+async function refund(booking) {
+  const result = await callPaymentApi({
+    bank_tran_id: booking.transactionId,
+    refund_trans_id: booking._id,
+    refund_amount: booking.price,
+    refund_remarks: 'Booking cancelled',
+  });
+  if (!['success', 'processing'].includes(result.status)) {
+    console.error('Refund failed:', result.errorReason);
+    throw httpError(502, 'Refund failed, please try again');
+  }
+  booking.paymentStatus = 'refunded';
+}
+
+// Ask SSLCommerz if the booking is paid. Never trust the browser for this.
 export async function syncPayment(booking) {
-  if (booking.status !== 'pending') return booking;
+  if (booking.paymentStatus !== 'unpaid') return booking;
 
-  const session = await stripe.checkout.sessions.retrieve(booking.checkoutId);
-  if (session.payment_status !== 'paid') return booking;
-
-  await Booking.updateOne(
-    { _id: booking._id, status: 'pending' },
-    {
-      status: 'paid',
-      paymentStatus: 'paid',
-      transactionId: session.payment_intent,
-      paidAt: new Date(),
-    }
+  const { element = [] } = await callPaymentApi({ tran_id: booking._id });
+  const payment = element.find(
+    ({ status, amount }) =>
+      ['VALID', 'VALIDATED'].includes(status) && Number(amount) === booking.price
   );
-  return Booking.findById(booking._id);
+  if (!payment) return booking;
+
+  const paidInfo = {
+    paymentStatus: 'paid',
+    transactionId: payment.bank_tran_id,
+    paidAt: new Date(),
+  };
+  await Booking.updateOne({ _id: booking._id, status: 'pending' }, { ...paidInfo, status: 'paid' });
+
+  const updated = await Booking.findById(booking._id);
+  if (updated.paymentStatus === 'unpaid') {
+    // The booking was cancelled before the money came in.
+    updated.set(paidInfo);
+    await refund(updated);
+    await updated.save();
+  }
+  return updated;
 }
 
 export async function releaseExpiredBookings(filter) {
@@ -64,13 +106,5 @@ export async function releaseExpiredBookings(filter) {
 }
 
 export async function cancelPayment(booking) {
-  if (booking.paymentStatus === 'paid') {
-    await stripe.refunds.create(
-      { payment_intent: booking.transactionId },
-      { idempotencyKey: `refund-${booking._id}` }
-    );
-    booking.paymentStatus = 'refunded';
-  } else {
-    await stripe.checkout.sessions.expire(booking.checkoutId);
-  }
+  if (booking.paymentStatus === 'paid') await refund(booking);
 }

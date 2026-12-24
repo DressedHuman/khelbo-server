@@ -9,7 +9,7 @@ Express API for Khelbo, an hourly turf booking app with three roles: player, tur
 
 ## Tech stack
 
-Node.js, Express, MongoDB (Mongoose), JWT, Zod, Stripe
+Node.js, Express, MongoDB (Mongoose), JWT, Zod, SSLCommerz (sandbox)
 
 ## Folders
 
@@ -17,7 +17,7 @@ Node.js, Express, MongoDB (Mongoose), JWT, Zod, Stripe
 models      database collections
 routes      API endpoints
 middleware  login, role and input checks
-utils       Stripe payment, input rules, error helper
+utils       SSLCommerz payment, input rules, error helper
 seed.js     demo data
 ```
 
@@ -33,7 +33,7 @@ pending -> paid -> approved -> completed
 
 If two players click the same hour together, "check, then save" can let both pass. So `models/Booking.js` has a unique index on turf, date and hour. MongoDB saves the first booking and rejects the second. Cancelled bookings are left out of the index, so the hour becomes free again.
 
-A pending booking holds the hour for about 30 minutes. Before the server frees it, it asks Stripe if the payment was made. A player who paid but closed the tab keeps the slot.
+A pending booking holds the hour for about 30 minutes. Before the server frees it, it asks SSLCommerz if the payment was made. A player who paid but closed the tab keeps the slot.
 
 ## API
 
@@ -46,6 +46,7 @@ A pending booking holds the hour for about 30 minutes. Before the server frees i
 | `GET /api/turfs/mine` | Owner |
 | `POST /api/turfs`, `PUT /:id`, `DELETE /:id` | Owner, own turfs |
 | `GET /api/bookings` | Logged in, own bookings (admin sees all) |
+| `POST /api/bookings/:id/payment-return` | SSLCommerz, only redirects |
 | `POST /api/bookings`, `PATCH /:id/verify-payment` | Player |
 | `PATCH /api/bookings/:id/approve`, `/:id/complete` | Owner |
 | `PATCH /api/bookings/:id/cancel` | Player or owner |
@@ -64,4 +65,4 @@ npm run seed
 npm run dev
 ```
 
-Fill in `.env` before seeding. `npm run seed` deletes everything in the database and adds the demo data.
+Fill in `.env` before seeding. The SSLCommerz values already work: they are its public test store. `npm run seed` deletes everything in the database and adds the demo data.

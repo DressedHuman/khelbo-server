@@ -17,7 +17,6 @@ const bookingSchema = new mongoose.Schema(
       default: 'pending',
     },
     paymentStatus: { type: String, enum: ['unpaid', 'paid', 'refunded'], default: 'unpaid' },
-    checkoutId: String,
     checkoutUrl: String,
     transactionId: String,
     paidAt: Date,
