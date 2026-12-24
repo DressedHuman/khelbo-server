@@ -3,6 +3,10 @@ import cookieParser from 'cookie-parser';
 import mongoose from 'mongoose';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
+import turfRoutes from './routes/turfs.js';
+import bookingRoutes from './routes/bookings.js';
+import reviewRoutes from './routes/reviews.js';
+import statsRoutes from './routes/stats.js';
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -13,6 +17,10 @@ app.use(cookieParser());
 app.get('/', (req, res) => res.send('Khelbo server is running'));
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/turfs', turfRoutes);
+app.use('/api/bookings', bookingRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/stats', statsRoutes);
 
 app.use((req, res) => res.status(404).json({ message: 'Route not found' }));
 
