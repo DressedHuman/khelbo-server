@@ -2,9 +2,9 @@
 
 Express API for Khelbo, an hourly turf booking app with three roles: player, turf owner and admin.
 
-- Live server: ADD_LINK
-- Live site: ADD_LINK
-- Client repo: ADD_LINK
+- Live server: https://khelbo-server.vercel.app
+- Live site: https://khelbo-client.vercel.app
+- Client repo: https://github.com/DressedHuman/khelbo-client
 - Admin login: `admin@khelbo.com` / `Khelbo123`
 
 ## Tech stack
